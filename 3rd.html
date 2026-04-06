@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MemLearn — Virtual Memory Simulator</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:      #0d1117;
+  --card:    #161b22;
+  --card2:   #1c2330;
+  --border:  #30363d;
+  --text:    #e6edf3;
+  --muted:   #8b949e;
+  --dim:     #484f58;
+  --green:   #3fb950;
+  --red:     #f85149;
+  --blue:    #58a6ff;
+  --yellow:  #d29922;
+  --purple:  #bc8cff;
+  --head:    'Plus Jakarta Sans', sans-serif;
+  --code:    'Fira Code', monospace;
+  --r:       10px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: var(--head); background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.6; }
+
+/* ── HEADER ── */
+.header { padding: 18px 32px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 14px; background: var(--card); position: sticky; top: 0; z-index: 50; }
+.logo-box { width: 38px; height: 38px; border-radius: 10px; background: linear-gradient(135deg, #238636, #58a6ff); display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+.logo-title { font-size: 18px; font-weight: 800; }
+.logo-sub   { font-size: 11px; color: var(--muted); }
+.header-badge { margin-left: auto; padding: 5px 14px; border-radius: 20px; border: 1px solid var(--border); font-size: 11px; font-family: var(--code); color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); transition: all .3s; }
+.dot.go  { background: var(--green); box-shadow: 0 0 6px var(--green); animation: blink 1s infinite; }
+.dot.end { background: var(--yellow); }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+/* ── TABS ── */
+.tabs { display: flex; gap: 2px; padding: 0 32px; background: var(--card); border-bottom: 1px solid var(--border); overflow-x: auto; }
+.tabs::-webkit-scrollbar { display: none; }
+.tab { padding: 12px 18px; background: none; border: none; font-family: var(--head); font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap; border-bottom: 2px solid transparent; margin-bottom: -1px; transition: all .2s; }
+.tab:hover { color: var(--text); }
+.tab.on    { color: var(--blue); border-bottom-color: var(--blue); }
+.page { display: none; }
+.page.on { display: block; }
+
+/* ── SHELL ── */
+.shell { display: grid; grid-template-columns: 300px 1fr; min-height: calc(100vh - 109px); }
+.left { background: var(--card); border-right: 1px solid var(--border); padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; }
+.left::-webkit-scrollbar { width: 3px; }
+.left::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+.right { padding: 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; background: var(--bg); }
+.right::-webkit-scrollbar { width: 4px; }
+.right::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+/* ── CARDS ── */
+.card { background: var(--card); border: 1px solid var(--border); border-radius: var(--r); padding: 20px; }
+.card-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
+.card-title span { width: 3px; height: 12px; border-radius: 2px; background: var(--blue); display: block; }
+
+/* ── EXPLAIN PANELS (redesigned) ── */
+.ep-wrap { display: flex; flex-direction: column; gap: 0; margin-top: 16px; }
+.ep-card {
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--card2);
+  overflow: hidden;
+}
+
+/* standalone in sidebar = full card */
+.ep-standalone { margin-top: 0; }
+
+/* inline in right panel = borderless top-divider style */
+.ep-inline {
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  margin-top: 14px;
+}
+
+.ep-trigger {
+  display: flex; align-items: center; justify-content: space-between;
+  width: 100%; padding: 12px 14px;
+  background: none; border: none; cursor: pointer;
+  text-align: left; gap: 12px; transition: background .15s;
+}
+.ep-inline .ep-trigger { padding: 12px 0; }
+.ep-trigger:hover { background: rgba(88,166,255,.04); }
+.ep-inline .ep-trigger:hover { background: none; }
+
+.ep-trigger-left { display: flex; align-items: center; gap: 10px; }
+
+.ep-icon {
+  width: 26px; height: 26px; border-radius: 7px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13px; flex-shrink: 0;
+}
+.ep-icon.blue   { background: rgba(88,166,255,.15);  }
+.ep-icon.green  { background: rgba(63,185,80,.15);   }
+.ep-icon.amber  { background: rgba(210,153,34,.15);  }
+.ep-icon.purple { background: rgba(188,140,255,.15); }
+.ep-icon.red    { background: rgba(248,81,73,.15);   }
+
+.ep-title { font-size: 12px; font-weight: 700; color: var(--text); letter-spacing: .1px; }
+.ep-subtitle { font-size: 11px; color: var(--dim); margin-top: 1px; }
+
+.ep-inline .ep-title { color: var(--muted); font-size: 11px; }
+.ep-inline .ep-title:hover { color: var(--blue); }
+.ep-card.open .ep-inline .ep-title,
+.ep-inline.open .ep-title { color: var(--blue); }
+
+.ep-chevron {
+  width: 14px; height: 14px; flex-shrink: 0;
+  color: var(--dim); transition: transform 0.22s ease;
+}
+.ep-card.open .ep-chevron { transform: rotate(180deg); }
+
+
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="logo-box">🧠</div>
+  <div>
+    <div class="logo-title">MemLearn</div>
+    <div class="logo-sub">Virtual Memory Management Simulator</div>
+  </div>
+  <div class="header-badge">
+    <div class="dot" id="dot"></div>
+    <span id="status">Ready</span>
+  </div>
+</div>
+
+<div class="tabs">
+  <button class="tab on"  onclick="go('paging',  this)">📄 Paging Simulation</button>
+  <button class="tab"     onclick="go('demand',  this)">⚡ Demand Paging</button>
+  <button class="tab"     onclick="go('compare', this)">📊 Algorithm Comparison</button>
+  <button class="tab"     onclick="go('segment', this)">🗂 Segmentation</button>
+  <button class="tab"     onclick="go('frag',    this)">🧩 Fragmentation</button>
+</div>
+
+<!-- ═══════════════════════════════════════════
+     TAB 1 — PAGING SIMULATION
+════════════════════════════════════════════ -->
+<div class="page on" id="pg-paging">
+<div class="shell">
+  <div class="left">
+
+    <div>
+      <div class="sec-label">Configuration</div>
+      <div class="field"><label>Number of Frames (RAM slots)</label>
+        <input type="number" id="nf" value="4" min="1" max="16"></div>
+      <div class="field"><label>Page Access Sequence</label>
+        <input type="text" id="ref" value="7,0,1,2,0,3,0,4,2,3,0,3,2" placeholder="e.g. 1,2,3,4,1,2"></div>
+      <div class="field"><label>Load a Preset</label>
+        <select id="preset" onchange="loadPreset()">
+          <option value="">— choose preset —</option>
+          <option value="belady">Belady's Anomaly Test</option>
+          <option value="local">Locality of Reference</option>
+          <option value="thrash">Thrashing Pattern</option>
+        </select></div>
+      <div class="field"><label>Speed</label>
+        <input type="range" id="spd" min="1" max="10" value="5"></div>
+    </div>
+
+    <div>
+      <div class="sec-label">Algorithm</div>
+      <label class="chk"><input type="checkbox" id="ck0" checked><div class="chkbox">✓</div><span style="color:var(--blue)">LRU — Least Recently Used</span></label>
+      <label class="chk"><input type="checkbox" id="ck1"><div class="chkbox">✓</div><span style="color:var(--green)">Optimal (OPT)</span></label>
+      <label class="chk"><input type="checkbox" id="ck2"><div class="chkbox">✓</div><span style="color:var(--yellow)">FIFO — First In First Out</span></label>
+    </div>
+
+    <button class="btn btn-blue" onclick="runSim()">▶  Run Simulation</button>
+    <div class="row2">
+      <button class="btn btn-ghost" onclick="rndRef()">🎲 Random</button>
+      <button class="btn btn-red"   onclick="resetSim()">✕ Reset</button>
+    </div>
+
+    <!-- EXPLAIN: What is Paging? -->
+    <div class="ep-wrap ep-standalone">
+      <div class="ep-card blue-ac" id="ep-paging">
+        <button class="ep-trigger" onclick="toggleEP('ep-paging')">
+          <div class="ep-trigger-left">
+            <div class="ep-icon blue">📄</div>
+            <div>
+              <div class="ep-title">What is paging?</div>
+              <div class="ep-subtitle">Memory division &amp; page replacement</div>
+            </div>
+          </div>
+          <svg class="ep-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6l4 4 4-4"/></svg>
+        </button>
+        <div class="ep-body">
+          <hr class="ep-inner-divider">
+          <div class="ep-content">
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b>Paging</b> splits a program's memory into fixed-size blocks called <b>pages</b>. RAM is divided into matching slots called <b>frames</b>.</p></div>
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">When the CPU needs a page, the OS checks if it's already in a frame. Found → <span class="ep-tag hit">Hit</span> fast. Not found → <span class="ep-tag fault">Fault</span> must load from disk.</p></div>
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">When all frames are full, one page must be <b>evicted</b> to make room. Which page to evict is decided by the <b>replacement algorithm</b>.</p></div>
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">The ordered list of pages your program requests is the <b>reference string</b> — the input to every simulation on this tab.</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /left -->
+
+  <div class="right">
+    <div class="stats">
+      <div class="stat s-red">   <div class="stat-n" id="s0">0</div><div class="stat-l">Page Faults</div></div>
+      <div class="stat s-green"> <div class="stat-n" id="s1">0</div><div class="stat-l">Page Hits</div></div>
+      <div class="stat s-blue">  <div class="stat-n" id="s2">0%</div><div class="stat-l">Hit Ratio</div></div>
+      <div class="stat s-yellow"><div class="stat-n" id="s3">0</div><div class="stat-l">Evictions</div></div>
+      <div class="stat">         <div class="stat-n" id="s4" style="color:var(--muted)">—</div><div class="stat-l">Step</div></div>
+    </div>
+
+    <div class="playback">
+      <div style="display:flex;gap:6px">
+        <button class="pb-btn" onclick="doStep(-1)">◀</button>
+        <button class="pb-btn" id="pbp" onclick="togglePlay()">▶</button>
+        <button class="pb-btn" onclick="doStep(1)">▶|</button>
+      </div>
+      <div style="flex:1">
+        <div class="pb-track"><div class="pb-fill" id="pbf" style="width:0%"></div></div>
+        <div style="font-family:var(--code);font-size:11px;color:var(--muted);margin-top:5px" id="pbl">Click Run to begin</div>
+      </div>
+      <div class="pb-txt" id="pba">LRU</div>
+    </div>
+
+    <div class="two">
+      <div class="card">
+        <div class="card-title"><span></span>Physical Memory Frames</div>
+        <div id="frames" style="display:flex;flex-direction:column;gap:6px"></div>
+        <!-- inline explain -->
+        <div class="ep-wrap">
+          <div class="ep-card ep-inline blue-ac" id="ep-frames">
+            <button class="ep-trigger" onclick="toggleEP('ep-frames')">
+              <div class="ep-trigger-left">
+                <div class="ep-title">📦 How to read frames</div>
+              </div>
+              <svg class="ep-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6l4 4 4-4"/></svg>
+            </button>
+            <div class="ep-body">
+              <div class="ep-content">
+                <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">Each row is one physical RAM slot (frame). Empty frames show <code>—</code>.</p></div>
+                <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b style="color:var(--green)">Green flash</b> means a page was just loaded into this frame right now.</p></div>
+                <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">The <b>in mem</b> badge means the page is already resident in RAM from a previous step.</p></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span></span>Page Table</div>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>Page #</th><th>Frame</th><th>Valid</th><th>Dirty</th><th>Last Ref</th></tr></thead>
+            <tbody id="ptbl"></tbody>
+          </table>
+        </div>
+        <!-- inline explain -->
+        <div class="ep-wrap">
+          <div class="ep-card ep-inline blue-ac" id="ep-pt">
+            <button class="ep-trigger" onclick="toggleEP('ep-pt')">
+              <div class="ep-trigger-left">
+                <div class="ep-title">📋 Page table bits explained</div>
+              </div>
+              <svg class="ep-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6l4 4 4-4"/></svg>
+            </button>
+            <div class="ep-body">
+              <div class="ep-content">
+                <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b>Valid = 1</b> → page is in RAM and accessible right now.</p></div>
+                <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b>Valid = 0</b> → page is on disk; accessing it triggers a fault.</p></div>
+                <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b style="color:var(--yellow)">Dirty = 1</b> → page was modified and must be written to disk before eviction.</p></div>
+                <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b>Last Ref</b> → step that most recently used this page. LRU evicts the smallest value.</p></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="sec-hdr">
+        <div class="card-title" style="margin:0"><span></span>Access Timeline</div>
+        <div class="legend">
+          <div class="leg"><div class="leg-dot" style="background:rgba(63,185,80,.4);border:1px solid var(--green)"></div>Hit</div>
+          <div class="leg"><div class="leg-dot" style="background:rgba(248,81,73,.4);border:1px solid var(--red)"></div>Fault</div>
+          <div class="leg"><div class="leg-dot" style="background:var(--card2);border:1px solid var(--border)"></div>Pending</div>
+        </div>
+      </div>
+      <div class="timeline" id="tl"></div>
+      <!-- inline explain -->
+      <div class="ep-wrap">
+        <div class="ep-card ep-inline blue-ac" id="ep-tl">
+          <button class="ep-trigger" onclick="toggleEP('ep-tl')">
+            <div class="ep-trigger-left">
+              <div class="ep-title">⏱ How to read the timeline</div>
+            </div>
+            <svg class="ep-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6l4 4 4-4"/></svg>
+          </button>
+          <div class="ep-body">
+            <div class="ep-content">
+              <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">Each box represents one memory access in the reference string.</p></div>
+              <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><span class="ep-tag hit">Green</span> = page was already in RAM. <span class="ep-tag fault">Red</span> = page had to be loaded from disk.</p></div>
+              <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">Click any box to jump directly to that step. The <b style="color:var(--blue)">blue outline</b> marks your current position.</p></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="sec-hdr">
+        <div class="card-title" style="margin:0"><span></span>Event Log</div>
+        <button class="mini-btn" onclick="$('log').innerHTML=''">Clear</button>
+      </div>
+      <div class="log" id="log">
+        <div class="log-row"><span class="ltime">[init]</span><span class="li">Simulator ready — press Run to begin.</span></div>
+      </div>
+    </div>
+  </div><!-- /right -->
+</div>
+</div><!-- /pg-paging -->
+
+
+<!-- ═══════════════════════════════════════════
+     TAB 2 — DEMAND PAGING
+════════════════════════════════════════════ -->
+<div class="page" id="pg-demand">
+<div class="shell">
+  <div class="left">
+
+    <!-- EXPLAIN: What is Demand Paging? -->
+    <div class="ep-wrap ep-standalone">
+      <div class="ep-card green-ac" id="ep-demand">
+        <button class="ep-trigger" onclick="toggleEP('ep-demand')">
+          <div class="ep-trigger-left">
+            <div class="ep-icon green">⚡</div>
+            <div>
+              <div class="ep-title">What is demand paging?</div>
+              <div class="ep-subtitle">Lazy loading, TLB &amp; working sets</div>
+            </div>
+          </div>
+          <svg class="ep-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6l4 4 4-4"/></svg>
+        </button>
+        <div class="ep-body">
+          <hr class="ep-inner-divider">
+          <div class="ep-content">
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">Pages are <b>not loaded at program start</b> — only brought in when first accessed. This is called <b>lazy loading</b>.</p></div>
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">The very first access to any page always causes a <span class="ep-tag fault">Page Fault</span>. Subsequent accesses are served from memory.</p></div>
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">The <b>TLB</b> (Translation Lookaside Buffer) is a tiny hardware cache storing recent page → frame mappings. Access speed: <b>TLB hit → Page table hit → Page fault</b> (fastest to slowest).</p></div>
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">The <b>working set</b> is the collection of pages currently resident in memory — a snapshot of what the program is actively using right now.</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="field"><label>TLB Size (entries)</label>
+      <input type="number" id="dp-tlb" value="4" min="1" max="8"></div>
+    <button class="btn btn-blue" onclick="initDP()">↺ Reset Demand Sim</button>
+
+  </div><!-- /left -->
+
+  <div class="right">
+    <div class="stats">
+      <div class="stat"><div class="stat-n" id="dp0" style="color:var(--purple)">0</div><div class="stat-l">Loaded Pages</div></div>
+      <div class="stat s-red">   <div class="stat-n" id="dp1">0</div><div class="stat-l">Page Faults</div></div>
+      <div class="stat s-green"> <div class="stat-n" id="dp2">0</div><div class="stat-l">TLB Hits</div></div>
+      <div class="stat s-blue">  <div class="stat-n" id="dp3">0%</div><div class="stat-l">Hit Rate</div></div>
+      <div class="stat s-yellow"><div class="stat-n" id="dp4">0</div><div class="stat-l">Working Set</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span></span>Virtual Address Space — Click Any Page to Access It</div>
+      <div class="pg-grid" id="dp-grid"></div>
+      <!-- inline explain -->
+      <div class="ep-wrap">
+        <div class="ep-card ep-inline green-ac" id="ep-dpgrid">
+          <button class="ep-trigger" onclick="toggleEP('ep-dpgrid')">
+            <div class="ep-trigger-left">
+              <div class="ep-title">🖱 How to interact with the grid</div>
+            </div>
+            <svg class="ep-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6l4 4 4-4"/></svg>
+          </button>
+          <div class="ep-body">
+            <div class="ep-content">
+              <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">Each cell is one <b>virtual page</b> in the program's address space. Gray = not yet loaded.</p></div>
+              <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b style="color:var(--purple)">Purple</b> = page is in memory. <b style="color:var(--blue)">Blue glow</b> = being accessed right now.</p></div>
+              <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">First click on any page → <span class="ep-tag fault">Page Fault</span> (loaded from disk). Second click → <span class="ep-tag hit">TLB Hit</span> or page table hit.</p></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="two">
+      <div class="card">
+        <div class="card-title"><span></span>TLB Cache</div>
+        <div class="tbl-wrap">
+          <table><thead><tr><th>Virtual Page</th><th>Frame</th><th>Status</th></tr></thead>
+          <tbody id="dp-tlb-body"></tbody></table>
+        </div>
+        <!-- inline explain -->
+        <div class="ep-wrap">
+          <div class="ep-card ep-inline green-ac" id="ep-tlb">
+            <button class="ep-trigger" onclick="toggleEP('ep-tlb')">
+              <div class="ep-trigger-left">
+                <div class="ep-title">⚡ About the TLB cache</div>
+              </div>
+              <svg class="ep-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6l4 4 4-4"/></svg>
+            </button>
+            <div class="ep-body">
+              <div class="ep-content">
+                <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">Holds only the <b>last N translations</b> (N = the TLB size you set above).</p></div>
+                <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">Checked first on every access — it is the fastest lookup path in the memory hierarchy.</p></div>
+                <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">When full, the <b>oldest entry is removed</b> (FIFO eviction) to make room for the new mapping.</p></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span></span>Access Log</div>
+        <div class="log" id="dp-log">
+          <div class="log-row"><span class="ltime">[init]</span><span class="li">Click pages above to simulate demand paging.</span></div>
+        </div>
+      </div>
+    </div>
+  </div><!-- /right -->
+</div>
+</div><!-- /pg-demand -->
+
+
+
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+<script>
+
+/* ── EXPLAIN TOGGLE ── */
+function toggleEP(id) {
+  const card = document.getElementById(id);
+  card.classList.toggle('open');
+}
+
+/* ── UTILS ── */
+const $ = id => document.getElementById(id);
+const parseRef = id => $(id).value.split(/[\s,]+/).map(Number).filter(n => !isNaN(n));
+const t = () => new Date().toTimeString().slice(3, 8);
+
+function log(id, cls, msg) {
+  const el = $(id);
+  const d = document.createElement('div');
+  d.className = 'log-row';
+  d.innerHTML = `<span class="ltime">[${t()}]</span><span class="l${cls}">${msg}</span>`;
+  el.appendChild(d);
+  el.scrollTop = el.scrollHeight;
+  if (el.children.length > 200) el.firstChild.remove();
+}
+
+function go(name, btn) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('on'));
+  document.querySelectorAll('.tab').forEach(b => b.classList.remove('on'));
+  $(`pg-${name}`).classList.add('on');
+  btn.classList.add('on');
+  if (name === 'demand')  initDP();
+  if (name === 'segment') initSeg();
+  if (name === 'frag')    initFrag();
+}
+
+/* ── PAGE REPLACEMENT ALGORITHMS ── */
+function lru(ref, n) {
+  let frames = [], order = [], hits = 0, faults = 0, evict = 0, steps = [];
+  for (let i = 0; i < ref.length; i++) {
+    const p = ref[i], hit = frames.includes(p); let evicted = null;
+    if (hit) { hits++; order.splice(order.indexOf(p), 1); order.push(p); }
+    else { faults++; if (frames.length >= n) { evicted = order.shift(); frames.splice(frames.indexOf(evicted), 1); evict++; } frames.push(p); order.push(p); }
+    steps.push({ p, frames: [...frames], hit, evicted });
+  }
+  return { steps, hits, faults, evict };
+}
+function fifo(ref, n) {
+  let frames = [], queue = [], hits = 0, faults = 0, evict = 0, steps = [];
+  for (let i = 0; i < ref.length; i++) {
+    const p = ref[i], hit = frames.includes(p); let evicted = null;
+    if (hit) { hits++; }
+    else { faults++; if (frames.length >= n) { evicted = queue.shift(); frames.splice(frames.indexOf(evicted), 1); evict++; } frames.push(p); queue.push(p); }
+    steps.push({ p, frames: [...frames], hit, evicted });
+  }
+  return { steps, hits, faults, evict };
+}
+function opt(ref, n) {
+  let frames = [], hits = 0, faults = 0, evict = 0, steps = [];
+  for (let i = 0; i < ref.length; i++) {
+    const p = ref[i], hit = frames.includes(p); let evicted = null;
+    if (hit) { hits++; }
+    else {
+      faults++;
+      if (frames.length >= n) {
+        const fu = frames.map(pg => ({ pg, nx: ref.indexOf(pg, i + 1) === -1 ? Infinity : ref.indexOf(pg, i + 1) }));
+        fu.sort((a, b) => b.nx - a.nx);
+        evicted = fu[0].pg; frames.splice(frames.indexOf(evicted), 1); evict++;
+      }
+      frames.push(p);
+    }
+    steps.push({ p, frames: [...frames], hit, evicted });
+  }
+  return { steps, hits, faults, evict };
+}
+
+
+
+
+
+</script>
+</body>
+</html>
