@@ -1,0 +1,1382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MemLearn — Virtual Memory Simulator</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:      #0d1117;
+  --card:    #161b22;
+  --card2:   #1c2330;
+  --border:  #30363d;
+  --text:    #e6edf3;
+  --muted:   #8b949e;
+  --dim:     #484f58;
+  --green:   #3fb950;
+  --red:     #f85149;
+  --blue:    #58a6ff;
+  --yellow:  #d29922;
+  --purple:  #bc8cff;
+  --head:    'Plus Jakarta Sans', sans-serif;
+  --code:    'Fira Code', monospace;
+  --r:       10px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: var(--head); background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.6; }
+
+/* ── HEADER ── */
+.header { padding: 18px 32px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 14px; background: var(--card); position: sticky; top: 0; z-index: 50; }
+.logo-box { width: 38px; height: 38px; border-radius: 10px; background: linear-gradient(135deg, #238636, #58a6ff); display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+.logo-title { font-size: 18px; font-weight: 800; }
+.logo-sub   { font-size: 11px; color: var(--muted); }
+.header-badge { margin-left: auto; padding: 5px 14px; border-radius: 20px; border: 1px solid var(--border); font-size: 11px; font-family: var(--code); color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); transition: all .3s; }
+.dot.go  { background: var(--green); box-shadow: 0 0 6px var(--green); animation: blink 1s infinite; }
+.dot.end { background: var(--yellow); }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+/* ── TABS ── */
+.tabs { display: flex; gap: 2px; padding: 0 32px; background: var(--card); border-bottom: 1px solid var(--border); overflow-x: auto; }
+.tabs::-webkit-scrollbar { display: none; }
+.tab { padding: 12px 18px; background: none; border: none; font-family: var(--head); font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap; border-bottom: 2px solid transparent; margin-bottom: -1px; transition: all .2s; }
+.tab:hover { color: var(--text); }
+.tab.on    { color: var(--blue); border-bottom-color: var(--blue); }
+.page { display: none; }
+.page.on { display: block; }
+
+/* ── SHELL ── */
+.shell { display: grid; grid-template-columns: 300px 1fr; min-height: calc(100vh - 109px); }
+.left { background: var(--card); border-right: 1px solid var(--border); padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; }
+.left::-webkit-scrollbar { width: 3px; }
+.left::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+.right { padding: 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; background: var(--bg); }
+.right::-webkit-scrollbar { width: 4px; }
+.right::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+/* ── CARDS ── */
+.card { background: var(--card); border: 1px solid var(--border); border-radius: var(--r); padding: 20px; }
+.card-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
+.card-title span { width: 3px; height: 12px; border-radius: 2px; background: var(--blue); display: block; }
+
+/* ── EXPLAIN PANELS (redesigned) ── */
+.ep-wrap { display: flex; flex-direction: column; gap: 0; margin-top: 16px; }
+.ep-card {
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--card2);
+  overflow: hidden;
+}
+
+/* standalone in sidebar = full card */
+.ep-standalone { margin-top: 0; }
+
+/* inline in right panel = borderless top-divider style */
+.ep-inline {
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  margin-top: 14px;
+}
+
+.ep-trigger {
+  display: flex; align-items: center; justify-content: space-between;
+  width: 100%; padding: 12px 14px;
+  background: none; border: none; cursor: pointer;
+  text-align: left; gap: 12px; transition: background .15s;
+}
+.ep-inline .ep-trigger { padding: 12px 0; }
+.ep-trigger:hover { background: rgba(88,166,255,.04); }
+.ep-inline .ep-trigger:hover { background: none; }
+
+.ep-trigger-left { display: flex; align-items: center; gap: 10px; }
+
+.ep-icon {
+  width: 26px; height: 26px; border-radius: 7px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13px; flex-shrink: 0;
+}
+.ep-icon.blue   { background: rgba(88,166,255,.15);  }
+.ep-icon.green  { background: rgba(63,185,80,.15);   }
+.ep-icon.amber  { background: rgba(210,153,34,.15);  }
+.ep-icon.purple { background: rgba(188,140,255,.15); }
+.ep-icon.red    { background: rgba(248,81,73,.15);   }
+
+.ep-title { font-size: 12px; font-weight: 700; color: var(--text); letter-spacing: .1px; }
+.ep-subtitle { font-size: 11px; color: var(--dim); margin-top: 1px; }
+
+.ep-inline .ep-title { color: var(--muted); font-size: 11px; }
+.ep-inline .ep-title:hover { color: var(--blue); }
+.ep-card.open .ep-inline .ep-title,
+.ep-inline.open .ep-title { color: var(--blue); }
+
+.ep-chevron {
+  width: 14px; height: 14px; flex-shrink: 0;
+  color: var(--dim); transition: transform 0.22s ease;
+}
+.ep-card.open .ep-chevron { transform: rotate(180deg); }
+
+.ep-body {
+  max-height: 0; overflow: hidden;
+  transition: max-height 0.32s ease, opacity 0.24s ease;
+  opacity: 0;
+}
+.ep-card.open .ep-body { max-height: 700px; opacity: 1; }
+
+.ep-inner-divider { border: none; border-top: 1px solid var(--border); margin: 0; }
+.ep-inline .ep-inner-divider { display: none; }
+
+.ep-content { padding: 14px 14px 16px; display: flex; flex-direction: column; gap: 9px; }
+.ep-inline .ep-content { padding: 12px 0 4px; }
+
+.ep-row { display: grid; grid-template-columns: 18px 1fr; gap: 8px; align-items: baseline; }
+
+.ep-bullet {
+  width: 5px; height: 5px; border-radius: 50%;
+  margin-top: 8px; justify-self: center; flex-shrink: 0;
+}
+.ep-card.blue-ac   .ep-bullet, .blue-ac .ep-bullet   { background: var(--blue);   }
+.ep-card.green-ac  .ep-bullet, .green-ac .ep-bullet   { background: var(--green);  }
+.ep-card.amber-ac  .ep-bullet, .amber-ac .ep-bullet   { background: var(--yellow); }
+.ep-card.purple-ac .ep-bullet, .purple-ac .ep-bullet  { background: var(--purple); }
+.ep-card.red-ac    .ep-bullet, .red-ac .ep-bullet     { background: var(--red);    }
+.ep-card.gray-ac   .ep-bullet, .gray-ac .ep-bullet    { background: var(--muted);  }
+
+.ep-text {
+  font-size: 13px; line-height: 1.65;
+  color: var(--muted);
+}
+.ep-text b { font-weight: 600; color: var(--text); }
+.ep-text code {
+  font-family: var(--code); font-size: 11px;
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 4px; padding: 1px 5px; color: var(--purple);
+}
+.ep-tag {
+  display: inline-block; font-size: 10px; font-weight: 700;
+  padding: 1px 7px; border-radius: 20px; margin: 0 2px;
+  letter-spacing: .3px; text-transform: uppercase;
+}
+.ep-tag.hit   { background: rgba(63,185,80,.15);  color: var(--green); }
+.ep-tag.fault { background: rgba(248,81,73,.15);  color: var(--red);   }
+.ep-tag.info  { background: rgba(88,166,255,.15); color: var(--blue);  }
+
+/* ── FORM ── */
+.sec-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .8px; color: var(--dim); margin-bottom: 10px; }
+.field { margin-bottom: 12px; }
+.field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+input, select { width: 100%; padding: 8px 11px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; color: var(--text); font-family: var(--code); font-size: 12px; outline: none; transition: border-color .2s; }
+input:focus, select:focus { border-color: var(--blue); }
+select option { background: var(--card2); }
+input[type=range] { padding: 0; height: 4px; border: none; background: var(--border); border-radius: 2px; cursor: pointer; margin-top: 6px; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--blue); cursor: pointer; }
+.chk { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 6px 0; font-size: 13px; }
+.chk input { display: none; }
+.chkbox { width: 17px; height: 17px; border: 1.5px solid var(--border); border-radius: 5px; display: flex; align-items: center; justify-content: center; font-size: 10px; transition: all .2s; flex-shrink: 0; }
+.chk input:checked + .chkbox { background: var(--blue); border-color: var(--blue); color: #0d1117; }
+.btn { width: 100%; padding: 10px; border-radius: 8px; border: none; font-family: var(--head); font-size: 13px; font-weight: 700; cursor: pointer; transition: all .2s; }
+.btn-blue  { background: var(--blue); color: #0d1117; }
+.btn-blue:hover  { opacity: .85; transform: translateY(-1px); }
+.btn-ghost { background: var(--card2); border: 1px solid var(--border); color: var(--muted); }
+.btn-ghost:hover { color: var(--text); border-color: var(--muted); }
+.btn-red   { background: rgba(248,81,73,.12); border: 1px solid rgba(248,81,73,.3); color: var(--red); }
+.btn-red:hover   { background: rgba(248,81,73,.2); }
+.row2 { display: flex; gap: 8px; }
+.row2 .btn { flex: 1; }
+
+/* ── STATS ── */
+.stats { display: grid; grid-template-columns: repeat(5,1fr); gap: 10px; }
+.stat { background: var(--card); border: 1px solid var(--border); border-radius: var(--r); padding: 14px 10px; text-align: center; }
+.stat-n { font-size: 28px; font-weight: 800; font-family: var(--code); line-height: 1; }
+.stat-l { font-size: 10px; color: var(--muted); margin-top: 4px; font-weight: 600; }
+.s-red    .stat-n { color: var(--red);    }
+.s-green  .stat-n { color: var(--green);  }
+.s-blue   .stat-n { color: var(--blue);   }
+.s-yellow .stat-n { color: var(--yellow); }
+
+/* ── PLAYBACK ── */
+.playback { display: flex; align-items: center; gap: 14px; background: var(--card); border: 1px solid var(--border); border-radius: var(--r); padding: 12px 18px; }
+.pb-btn { width: 36px; height: 36px; border-radius: 8px; background: var(--card2); border: 1px solid var(--border); color: var(--text); cursor: pointer; font-size: 13px; display: flex; align-items: center; justify-content: center; transition: all .15s; }
+.pb-btn:hover { border-color: var(--blue); color: var(--blue); }
+.pb-btn.on { background: var(--blue); color: #0d1117; border-color: var(--blue); }
+.pb-track { flex: 1; height: 5px; background: var(--border); border-radius: 3px; cursor: pointer; }
+.pb-fill  { height: 100%; border-radius: 3px; transition: width .3s; background: linear-gradient(90deg, var(--green), var(--blue)); }
+.pb-txt   { font-family: var(--code); font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+/* ── LAYOUT ── */
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.sec-hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.mini-btn { padding: 4px 11px; border-radius: 6px; font-family: var(--head); font-size: 11px; font-weight: 600; background: var(--card2); border: 1px solid var(--border); color: var(--muted); cursor: pointer; }
+.mini-btn:hover { color: var(--text); }
+
+/* ── FRAMES ── */
+.frame-item { display: flex; align-items: center; gap: 10px; padding: 9px 13px; border-radius: 8px; background: var(--card2); border: 1px solid var(--border); font-family: var(--code); font-size: 12px; transition: all .3s; }
+.frame-item.loaded { border-color: #388bfd44; background: rgba(56,139,253,.06); }
+.frame-item.is-new { border-color: var(--green); background: rgba(63,185,80,.1); animation: flashG .5s; }
+@keyframes flashG { 0%{background:rgba(63,185,80,.3)} 100%{background:rgba(63,185,80,.1)} }
+.f-id   { color: var(--dim); width: 58px; }
+.f-page { flex: 1; font-weight: 500; }
+.badge { font-size: 9px; font-weight: 700; letter-spacing: .6px; padding: 2px 8px; border-radius: 20px; text-transform: uppercase; }
+.b-new   { background: rgba(63,185,80,.15);  color: var(--green); }
+.b-mem   { background: rgba(88,166,255,.15); color: var(--blue);  }
+.b-empty { background: var(--card); color: var(--dim); border: 1px solid var(--border); }
+
+/* ── TABLE ── */
+.tbl-wrap { border-radius: 8px; border: 1px solid var(--border); overflow: hidden; }
+table { width: 100%; border-collapse: collapse; font-family: var(--code); font-size: 12px; }
+th { background: var(--card2); color: var(--dim); font-size: 10px; letter-spacing: .8px; text-transform: uppercase; padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--border); }
+td { padding: 8px 12px; border-bottom: 1px solid var(--border); color: var(--muted); }
+tr:last-child td { border: none; }
+tr:hover td { background: var(--card2); }
+tr.ok td { color: var(--text); }
+tr.ok td:first-child { color: var(--blue); }
+.g { color: var(--green) !important; font-weight: 700; }
+.r { color: var(--red)   !important; }
+.y { color: var(--yellow)!important; }
+.d { color: var(--dim)   !important; }
+
+/* ── TIMELINE ── */
+.timeline { display: flex; flex-wrap: wrap; gap: 5px; }
+.tl-wrap  { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.tl-lbl   { font-family: var(--code); font-size: 9px; color: var(--dim); }
+.tl-box { width: 32px; height: 32px; border-radius: 7px; display: flex; align-items: center; justify-content: center; font-family: var(--code); font-size: 11px; font-weight: 500; cursor: pointer; transition: all .2s; border: 1px solid transparent; }
+.tl-box.p   { background: var(--card2); color: var(--dim); }
+.tl-box.h   { background: rgba(63,185,80,.15);  color: var(--green); border-color: rgba(63,185,80,.3); }
+.tl-box.f   { background: rgba(248,81,73,.15);  color: var(--red);   border-color: rgba(248,81,73,.3); }
+.tl-box.cur { outline: 2px solid var(--blue); outline-offset: 2px; }
+.tl-box:hover { transform: scale(1.1); }
+
+/* ── LOG ── */
+.log { font-family: var(--code); font-size: 11px; max-height: 160px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.log::-webkit-scrollbar { width: 3px; }
+.log::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+.log-row { display: flex; gap: 10px; }
+.ltime { color: var(--dim); flex-shrink: 0; }
+.lh { color: var(--green); } .lf { color: var(--red); } .li { color: var(--blue); } .le { color: var(--yellow); }
+
+/* ── ALGO COMPARE ── */
+.algo-wrap { display: grid; grid-template-columns: repeat(3,1fr); gap: 12px; }
+.algo-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--r); padding: 18px; }
+.algo-card.ac-lru  { border-top: 3px solid var(--blue);   }
+.algo-card.ac-opt  { border-top: 3px solid var(--green);  }
+.algo-card.ac-fifo { border-top: 3px solid var(--yellow); }
+.algo-name { font-size: 13px; font-weight: 700; font-family: var(--code); }
+.algo-desc { font-size: 11px; color: var(--muted); margin: 3px 0 12px; }
+.algo-num  { font-size: 38px; font-weight: 800; font-family: var(--code); line-height: 1; }
+.algo-sub  { font-size: 11px; color: var(--muted); margin-top: 3px; }
+.bar-bg { height: 6px; background: var(--border); border-radius: 3px; margin-top: 14px; overflow: hidden; }
+.bar-fg { height: 100%; border-radius: 3px; transition: width .5s ease; max-width: 100%; }
+.ac-lru  .algo-name,.ac-lru  .algo-num { color: var(--blue);   }
+.ac-opt  .algo-name,.ac-opt  .algo-num { color: var(--green);  }
+.ac-fifo .algo-name,.ac-fifo .algo-num { color: var(--yellow); }
+.ac-lru  .bar-fg { background: var(--blue);   }
+.ac-opt  .bar-fg { background: var(--green);  }
+.ac-fifo .bar-fg { background: var(--yellow); }
+.anomaly { padding: 13px 16px; border-radius: 8px; font-size: 13px; line-height: 1.6; border: 1px solid var(--border); background: var(--card2); color: var(--muted); }
+.anomaly.warn { border-color: rgba(248,81,73,.4);  background: rgba(248,81,73,.06);  color: #f07f7c; }
+.anomaly.good { border-color: rgba(63,185,80,.4);  background: rgba(63,185,80,.06);  color: #6bc47a; }
+
+/* ── TRACE TABLE ── */
+.trace-scroll { overflow-x: auto; border-radius: 8px; border: 1px solid var(--border); }
+.trace-scroll::-webkit-scrollbar { height: 4px; }
+.trace-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+.trace-table { border-collapse: collapse; font-family: var(--code); font-size: 11px; white-space: nowrap; min-width: 100%; }
+.trace-table th { background: var(--card2); color: var(--dim); font-size: 9px; letter-spacing: .8px; text-transform: uppercase; padding: 8px 10px; text-align: center; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); }
+.trace-table th:last-child { border-right: none; }
+.trace-table td { padding: 6px 10px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); text-align: center; color: var(--muted); vertical-align: top; }
+.trace-table td:last-child { border-right: none; }
+.trace-table tr:last-child td { border-bottom: none; }
+.trace-table .row-lbl { text-align: left; color: var(--dim); font-size: 10px; background: var(--card2); position: sticky; left: 0; border-right: 2px solid var(--border) !important; padding: 6px 12px; }
+.tc-hit  { background: rgba(63,185,80,.1);  color: var(--green); font-weight: 700; }
+.tc-miss { background: rgba(248,81,73,.1);  color: var(--red);   font-weight: 700; }
+.tc-frames { font-size: 10px; color: var(--muted); line-height: 1.6; }
+.tc-evict { font-size: 9px; color: var(--red); }
+.trace-table .algo-sep td { border-top: 2px solid var(--border); }
+
+/* ── PODIUM ── */
+.podium-col   { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.podium-block { border-radius: 8px 8px 0 0; display: flex; align-items: center; justify-content: center; font-family: var(--code); font-size: 22px; font-weight: 800; color: var(--bg); width: 90px; transition: height .6s ease; }
+.podium-label { font-family: var(--code); font-size: 12px; font-weight: 700; text-align: center; }
+.podium-sub   { font-size: 10px; color: var(--muted); text-align: center; }
+.podium-medal { font-size: 22px; }
+.p-gold  .podium-label { color: #d4a017; } .p-silver .podium-label { color: #8b949e; } .p-bronze .podium-label { color: #9a5c2e; }
+
+/* ── DEMAND PAGING ── */
+.pg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(68px,1fr)); gap: 8px; }
+.pg-cell { border-radius: 9px; border: 1px solid var(--border); background: var(--card2); padding: 10px 6px; text-align: center; cursor: pointer; transition: all .25s; font-family: var(--code); }
+.pg-cell:hover { border-color: var(--blue); transform: translateY(-2px); }
+.pg-cell.mem   { border-color: rgba(188,140,255,.5); background: rgba(188,140,255,.08); }
+.pg-cell.act   { border-color: var(--blue); background: rgba(88,166,255,.12); transform: scale(1.05); box-shadow: 0 0 12px rgba(88,166,255,.2); }
+.pg-n { font-size: 17px; font-weight: 700; }
+.pg-s { font-size: 9px; color: var(--dim); margin-top: 2px; }
+.pg-cell.mem .pg-s { color: var(--purple); }
+
+/* ── SEGMENTATION ── */
+.seg-vis { display: flex; height: 52px; gap: 3px; border-radius: 8px; overflow: hidden; margin: 12px 0; }
+.seg-blk { display: flex; align-items: center; justify-content: center; font-size: 10px; font-family: var(--code); font-weight: 500; border-radius: 6px; min-width: 10px; transition: all .4s; flex-shrink: 0; }
+.seg-blk.code  { background: rgba(88,166,255,.25);  color: var(--blue);   border: 1px solid rgba(88,166,255,.4); }
+.seg-blk.data  { background: rgba(188,140,255,.25); color: var(--purple); border: 1px solid rgba(188,140,255,.4); }
+.seg-blk.stack { background: rgba(63,185,80,.25);   color: var(--green);  border: 1px solid rgba(63,185,80,.4); }
+.seg-blk.heap  { background: rgba(210,153,34,.25);  color: var(--yellow); border: 1px solid rgba(210,153,34,.4); }
+.seg-blk.free  { background: var(--card2); color: var(--dim); }
+.seg-blk.gap   { background: rgba(248,81,73,.08); color: var(--red); border: 1px dashed rgba(248,81,73,.3); opacity:.8; }
+.mini-row { display: grid; grid-template-columns: repeat(3,1fr); gap: 10px; }
+.mini-stat { background: var(--card2); border: 1px solid var(--border); border-radius: 8px; padding: 12px; text-align: center; }
+.mini-n { font-size: 22px; font-weight: 800; font-family: var(--code); }
+.mini-l { font-size: 10px; color: var(--muted); margin-top: 3px; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; }
+.leg { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+.leg-dot { width: 10px; height: 10px; border-radius: 3px; }
+
+/* ── FRAGMENTATION ── */
+.heatmap { display: grid; grid-template-columns: repeat(16,1fr); gap: 3px; }
+.h-blk { height: 26px; border-radius: 4px; background: var(--card2); border: 1px solid var(--border); transition: all .3s; }
+.h-blk.on { border-color: transparent; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="logo-box">🧠</div>
+  <div>
+    <div class="logo-title">MemLearn</div>
+    <div class="logo-sub">Virtual Memory Management Simulator</div>
+  </div>
+  <div class="header-badge">
+    <div class="dot" id="dot"></div>
+    <span id="status">Ready</span>
+  </div>
+</div>
+
+<div class="tabs">
+  <button class="tab on"  onclick="go('paging',  this)">📄 Paging Simulation</button>
+  <button class="tab"     onclick="go('demand',  this)">⚡ Demand Paging</button>
+  <button class="tab"     onclick="go('compare', this)">📊 Algorithm Comparison</button>
+  <button class="tab"     onclick="go('segment', this)">🗂 Segmentation</button>
+  <button class="tab"     onclick="go('frag',    this)">🧩 Fragmentation</button>
+</div>
+
+
+<!-- ═══════════════════════════════════════════
+     TAB 1 — PAGING SIMULATION
+════════════════════════════════════════════ -->
+<div class="page on" id="pg-paging">
+<div class="shell">
+  <div class="left">
+
+    <div>
+      <div class="sec-label">Configuration</div>
+      <div class="field"><label>Number of Frames (RAM slots)</label>
+        <input type="number" id="nf" value="4" min="1" max="16"></div>
+      <div class="field"><label>Page Access Sequence</label>
+        <input type="text" id="ref" value="7,0,1,2,0,3,0,4,2,3,0,3,2" placeholder="e.g. 1,2,3,4,1,2"></div>
+      <div class="field"><label>Load a Preset</label>
+        <select id="preset" onchange="loadPreset()">
+          <option value="">— choose preset —</option>
+          <option value="belady">Belady's Anomaly Test</option>
+          <option value="local">Locality of Reference</option>
+          <option value="thrash">Thrashing Pattern</option>
+        </select></div>
+      <div class="field"><label>Speed</label>
+        <input type="range" id="spd" min="1" max="10" value="5"></div>
+    </div>
+
+    <div>
+      <div class="sec-label">Algorithm</div>
+      <label class="chk"><input type="checkbox" id="ck0" checked><div class="chkbox">✓</div><span style="color:var(--blue)">LRU — Least Recently Used</span></label>
+      <label class="chk"><input type="checkbox" id="ck1"><div class="chkbox">✓</div><span style="color:var(--green)">Optimal (OPT)</span></label>
+      <label class="chk"><input type="checkbox" id="ck2"><div class="chkbox">✓</div><span style="color:var(--yellow)">FIFO — First In First Out</span></label>
+    </div>
+
+    <button class="btn btn-blue" onclick="runSim()">▶  Run Simulation</button>
+    <div class="row2">
+      <button class="btn btn-ghost" onclick="rndRef()">🎲 Random</button>
+      <button class="btn btn-red"   onclick="resetSim()">✕ Reset</button>
+    </div>
+
+    <!-- EXPLAIN: What is Paging? -->
+    <div class="ep-wrap ep-standalone">
+      <div class="ep-card blue-ac" id="ep-paging">
+        <button class="ep-trigger" onclick="toggleEP('ep-paging')">
+          <div class="ep-trigger-left">
+            <div class="ep-icon blue">📄</div>
+            <div>
+              <div class="ep-title">What is paging?</div>
+              <div class="ep-subtitle">Memory division &amp; page replacement</div>
+            </div>
+          </div>
+          <svg class="ep-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6l4 4 4-4"/></svg>
+        </button>
+        <div class="ep-body">
+          <hr class="ep-inner-divider">
+          <div class="ep-content">
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b>Paging</b> splits a program's memory into fixed-size blocks called <b>pages</b>. RAM is divided into matching slots called <b>frames</b>.</p></div>
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">When the CPU needs a page, the OS checks if it's already in a frame. Found → <span class="ep-tag hit">Hit</span> fast. Not found → <span class="ep-tag fault">Fault</span> must load from disk.</p></div>
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">When all frames are full, one page must be <b>evicted</b> to make room. Which page to evict is decided by the <b>replacement algorithm</b>.</p></div>
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">The ordered list of pages your program requests is the <b>reference string</b> — the input to every simulation on this tab.</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /left -->
+
+  <div class="right">
+    <div class="stats">
+      <div class="stat s-red">   <div class="stat-n" id="s0">0</div><div class="stat-l">Page Faults</div></div>
+      <div class="stat s-green"> <div class="stat-n" id="s1">0</div><div class="stat-l">Page Hits</div></div>
+      <div class="stat s-blue">  <div class="stat-n" id="s2">0%</div><div class="stat-l">Hit Ratio</div></div>
+      <div class="stat s-yellow"><div class="stat-n" id="s3">0</div><div class="stat-l">Evictions</div></div>
+      <div class="stat">         <div class="stat-n" id="s4" style="color:var(--muted)">—</div><div class="stat-l">Step</div></div>
+    </div>
+
+    <div class="playback">
+      <div style="display:flex;gap:6px">
+        <button class="pb-btn" onclick="doStep(-1)">◀</button>
+        <button class="pb-btn" id="pbp" onclick="togglePlay()">▶</button>
+        <button class="pb-btn" onclick="doStep(1)">▶|</button>
+      </div>
+      <div style="flex:1">
+        <div class="pb-track"><div class="pb-fill" id="pbf" style="width:0%"></div></div>
+        <div style="font-family:var(--code);font-size:11px;color:var(--muted);margin-top:5px" id="pbl">Click Run to begin</div>
+      </div>
+      <div class="pb-txt" id="pba">LRU</div>
+    </div>
+
+    <div class="two">
+      <div class="card">
+        <div class="card-title"><span></span>Physical Memory Frames</div>
+        <div id="frames" style="display:flex;flex-direction:column;gap:6px"></div>
+        <!-- inline explain -->
+        <div class="ep-wrap">
+          <div class="ep-card ep-inline blue-ac" id="ep-frames">
+            <button class="ep-trigger" onclick="toggleEP('ep-frames')">
+              <div class="ep-trigger-left">
+                <div class="ep-title">📦 How to read frames</div>
+              </div>
+              <svg class="ep-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6l4 4 4-4"/></svg>
+            </button>
+            <div class="ep-body">
+              <div class="ep-content">
+                <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">Each row is one physical RAM slot (frame). Empty frames show <code>—</code>.</p></div>
+                <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b style="color:var(--green)">Green flash</b> means a page was just loaded into this frame right now.</p></div>
+                <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">The <b>in mem</b> badge means the page is already resident in RAM from a previous step.</p></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span></span>Page Table</div>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>Page #</th><th>Frame</th><th>Valid</th><th>Dirty</th><th>Last Ref</th></tr></thead>
+            <tbody id="ptbl"></tbody>
+          </table>
+        </div>
+        <!-- inline explain -->
+        <div class="ep-wrap">
+          <div class="ep-card ep-inline blue-ac" id="ep-pt">
+            <button class="ep-trigger" onclick="toggleEP('ep-pt')">
+              <div class="ep-trigger-left">
+                <div class="ep-title">📋 Page table bits explained</div>
+              </div>
+              <svg class="ep-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6l4 4 4-4"/></svg>
+            </button>
+            <div class="ep-body">
+              <div class="ep-content">
+                <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b>Valid = 1</b> → page is in RAM and accessible right now.</p></div>
+                <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b>Valid = 0</b> → page is on disk; accessing it triggers a fault.</p></div>
+                <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b style="color:var(--yellow)">Dirty = 1</b> → page was modified and must be written to disk before eviction.</p></div>
+                <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b>Last Ref</b> → step that most recently used this page. LRU evicts the smallest value.</p></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="sec-hdr">
+        <div class="card-title" style="margin:0"><span></span>Access Timeline</div>
+        <div class="legend">
+          <div class="leg"><div class="leg-dot" style="background:rgba(63,185,80,.4);border:1px solid var(--green)"></div>Hit</div>
+          <div class="leg"><div class="leg-dot" style="background:rgba(248,81,73,.4);border:1px solid var(--red)"></div>Fault</div>
+          <div class="leg"><div class="leg-dot" style="background:var(--card2);border:1px solid var(--border)"></div>Pending</div>
+        </div>
+      </div>
+      <div class="timeline" id="tl"></div>
+      <!-- inline explain -->
+      <div class="ep-wrap">
+        <div class="ep-card ep-inline blue-ac" id="ep-tl">
+          <button class="ep-trigger" onclick="toggleEP('ep-tl')">
+            <div class="ep-trigger-left">
+              <div class="ep-title">⏱ How to read the timeline</div>
+            </div>
+            <svg class="ep-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6l4 4 4-4"/></svg>
+          </button>
+          <div class="ep-body">
+            <div class="ep-content">
+              <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">Each box represents one memory access in the reference string.</p></div>
+              <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><span class="ep-tag hit">Green</span> = page was already in RAM. <span class="ep-tag fault">Red</span> = page had to be loaded from disk.</p></div>
+              <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">Click any box to jump directly to that step. The <b style="color:var(--blue)">blue outline</b> marks your current position.</p></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="sec-hdr">
+        <div class="card-title" style="margin:0"><span></span>Event Log</div>
+        <button class="mini-btn" onclick="$('log').innerHTML=''">Clear</button>
+      </div>
+      <div class="log" id="log">
+        <div class="log-row"><span class="ltime">[init]</span><span class="li">Simulator ready — press Run to begin.</span></div>
+      </div>
+    </div>
+  </div><!-- /right -->
+</div>
+</div><!-- /pg-paging -->
+
+
+<!-- ═══════════════════════════════════════════
+     TAB 2 — DEMAND PAGING
+════════════════════════════════════════════ -->
+<div class="page" id="pg-demand">
+<div class="shell">
+  <div class="left">
+
+    <!-- EXPLAIN: What is Demand Paging? -->
+    <div class="ep-wrap ep-standalone">
+      <div class="ep-card green-ac" id="ep-demand">
+        <button class="ep-trigger" onclick="toggleEP('ep-demand')">
+          <div class="ep-trigger-left">
+            <div class="ep-icon green">⚡</div>
+            <div>
+              <div class="ep-title">What is demand paging?</div>
+              <div class="ep-subtitle">Lazy loading, TLB &amp; working sets</div>
+            </div>
+          </div>
+          <svg class="ep-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6l4 4 4-4"/></svg>
+        </button>
+        <div class="ep-body">
+          <hr class="ep-inner-divider">
+          <div class="ep-content">
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">Pages are <b>not loaded at program start</b> — only brought in when first accessed. This is called <b>lazy loading</b>.</p></div>
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">The very first access to any page always causes a <span class="ep-tag fault">Page Fault</span>. Subsequent accesses are served from memory.</p></div>
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">The <b>TLB</b> (Translation Lookaside Buffer) is a tiny hardware cache storing recent page → frame mappings. Access speed: <b>TLB hit → Page table hit → Page fault</b> (fastest to slowest).</p></div>
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">The <b>working set</b> is the collection of pages currently resident in memory — a snapshot of what the program is actively using right now.</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="field"><label>TLB Size (entries)</label>
+      <input type="number" id="dp-tlb" value="4" min="1" max="8"></div>
+    <button class="btn btn-blue" onclick="initDP()">↺ Reset Demand Sim</button>
+
+  </div><!-- /left -->
+
+  <div class="right">
+    <div class="stats">
+      <div class="stat"><div class="stat-n" id="dp0" style="color:var(--purple)">0</div><div class="stat-l">Loaded Pages</div></div>
+      <div class="stat s-red">   <div class="stat-n" id="dp1">0</div><div class="stat-l">Page Faults</div></div>
+      <div class="stat s-green"> <div class="stat-n" id="dp2">0</div><div class="stat-l">TLB Hits</div></div>
+      <div class="stat s-blue">  <div class="stat-n" id="dp3">0%</div><div class="stat-l">Hit Rate</div></div>
+      <div class="stat s-yellow"><div class="stat-n" id="dp4">0</div><div class="stat-l">Working Set</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span></span>Virtual Address Space — Click Any Page to Access It</div>
+      <div class="pg-grid" id="dp-grid"></div>
+      <!-- inline explain -->
+      <div class="ep-wrap">
+        <div class="ep-card ep-inline green-ac" id="ep-dpgrid">
+          <button class="ep-trigger" onclick="toggleEP('ep-dpgrid')">
+            <div class="ep-trigger-left">
+              <div class="ep-title">🖱 How to interact with the grid</div>
+            </div>
+            <svg class="ep-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6l4 4 4-4"/></svg>
+          </button>
+          <div class="ep-body">
+            <div class="ep-content">
+              <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">Each cell is one <b>virtual page</b> in the program's address space. Gray = not yet loaded.</p></div>
+              <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b style="color:var(--purple)">Purple</b> = page is in memory. <b style="color:var(--blue)">Blue glow</b> = being accessed right now.</p></div>
+              <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">First click on any page → <span class="ep-tag fault">Page Fault</span> (loaded from disk). Second click → <span class="ep-tag hit">TLB Hit</span> or page table hit.</p></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="two">
+      <div class="card">
+        <div class="card-title"><span></span>TLB Cache</div>
+        <div class="tbl-wrap">
+          <table><thead><tr><th>Virtual Page</th><th>Frame</th><th>Status</th></tr></thead>
+          <tbody id="dp-tlb-body"></tbody></table>
+        </div>
+        <!-- inline explain -->
+        <div class="ep-wrap">
+          <div class="ep-card ep-inline green-ac" id="ep-tlb">
+            <button class="ep-trigger" onclick="toggleEP('ep-tlb')">
+              <div class="ep-trigger-left">
+                <div class="ep-title">⚡ About the TLB cache</div>
+              </div>
+              <svg class="ep-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6l4 4 4-4"/></svg>
+            </button>
+            <div class="ep-body">
+              <div class="ep-content">
+                <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">Holds only the <b>last N translations</b> (N = the TLB size you set above).</p></div>
+                <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">Checked first on every access — it is the fastest lookup path in the memory hierarchy.</p></div>
+                <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">When full, the <b>oldest entry is removed</b> (FIFO eviction) to make room for the new mapping.</p></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span></span>Access Log</div>
+        <div class="log" id="dp-log">
+          <div class="log-row"><span class="ltime">[init]</span><span class="li">Click pages above to simulate demand paging.</span></div>
+        </div>
+      </div>
+    </div>
+  </div><!-- /right -->
+</div>
+</div><!-- /pg-demand -->
+
+
+<!-- ═══════════════════════════════════════════
+     TAB 3 — ALGORITHM COMPARISON
+════════════════════════════════════════════ -->
+<div class="page" id="pg-compare">
+<div class="shell">
+  <div class="left">
+
+    <!-- EXPLAIN: Algorithms -->
+    <div class="ep-wrap ep-standalone">
+      <div class="ep-card amber-ac" id="ep-algos">
+        <button class="ep-trigger" onclick="toggleEP('ep-algos')">
+          <div class="ep-trigger-left">
+            <div class="ep-icon amber">📊</div>
+            <div>
+              <div class="ep-title">Comparing page replacement algorithms</div>
+              <div class="ep-subtitle">LRU vs Optimal vs FIFO</div>
+            </div>
+          </div>
+          <svg class="ep-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6l4 4 4-4"/></svg>
+        </button>
+        <div class="ep-body">
+          <hr class="ep-inner-divider">
+          <div class="ep-content">
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b style="color:var(--blue)">LRU</b> evicts the page used <i>longest ago</i>. The best practical algorithm — used widely in real operating systems.</p></div>
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b style="color:var(--green)">Optimal</b> evicts the page needed <i>furthest in the future</i>. Impossible to implement in a real OS, but gives the theoretical minimum fault count — a useful benchmark.</p></div>
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b style="color:var(--yellow)">FIFO</b> evicts whichever page <i>arrived first</i>. Simple but often the worst performer.</p></div>
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b>Belady's Anomaly</b> — a FIFO quirk where giving it <i>more</i> frames sometimes causes <i>more</i> faults, not fewer. LRU and Optimal never exhibit this.</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="field"><label>Reference String</label>
+      <input type="text" id="cmp-ref" value="7,0,1,2,0,3,0,4,2,3,0,3,2"></div>
+    <div class="field"><label>Number of Frames</label>
+      <input type="number" id="cmp-n" value="4" min="1" max="16"></div>
+    <button class="btn btn-blue" onclick="runCmp()">▶ Compare All Algorithms</button>
+
+  </div><!-- /left -->
+
+  <div class="right">
+    <div class="algo-wrap">
+      <div class="algo-card ac-lru">
+        <div class="algo-name">LRU</div><div class="algo-desc">Least Recently Used</div>
+        <div class="algo-num" id="c0">—</div><div class="algo-sub" id="c0s">faults</div>
+        <div class="bar-bg"><div class="bar-fg" id="c0b" style="width:0%"></div></div>
+      </div>
+      <div class="algo-card ac-opt">
+        <div class="algo-name">OPT</div><div class="algo-desc">Optimal (Belady)</div>
+        <div class="algo-num" id="c1">—</div><div class="algo-sub" id="c1s">faults</div>
+        <div class="bar-bg"><div class="bar-fg" id="c1b" style="width:0%"></div></div>
+      </div>
+      <div class="algo-card ac-fifo">
+        <div class="algo-name">FIFO</div><div class="algo-desc">First In First Out</div>
+        <div class="algo-num" id="c2">—</div><div class="algo-sub" id="c2s">faults</div>
+        <div class="bar-bg"><div class="bar-fg" id="c2b" style="width:0%"></div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span></span>Winner Podium — Fewest Faults Wins</div>
+      <div id="podium-area" style="min-height:160px;display:flex;align-items:center;justify-content:center;color:var(--dim);font-family:var(--code);font-size:12px">
+        Run a comparison to see the podium.
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span></span>Step-by-Step Frame Trace — All Algorithms</div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:10px;line-height:1.6">
+        Each column = one access. <span style="color:var(--green)">Green</span> = hit &nbsp;·&nbsp; <span style="color:var(--red)">Red</span> = fault &nbsp;·&nbsp; numbers = pages in frames at that step
+      </div>
+      <div id="trace-area" style="color:var(--dim);font-family:var(--code);font-size:12px;padding:20px 0;text-align:center">
+        Run a comparison to see the trace.
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span></span>Detailed Results Table</div>
+      <div class="tbl-wrap">
+        <table><thead><tr><th>Algorithm</th><th>Faults</th><th>Hits</th><th>Hit Ratio</th><th>Evictions</th></tr></thead>
+        <tbody id="cmp-tbl"></tbody></table>
+      </div>
+    </div>
+
+    <div class="anomaly" id="anomaly-box">Run a comparison to check for Belady's Anomaly.</div>
+  </div><!-- /right -->
+</div>
+</div><!-- /pg-compare -->
+
+
+<!-- ═══════════════════════════════════════════
+     TAB 4 — SEGMENTATION
+════════════════════════════════════════════ -->
+<div class="page" id="pg-segment">
+<div class="shell">
+  <div class="left">
+
+    <!-- EXPLAIN: Segmentation -->
+    <div class="ep-wrap ep-standalone">
+      <div class="ep-card purple-ac" id="ep-seg">
+        <button class="ep-trigger" onclick="toggleEP('ep-seg')">
+          <div class="ep-trigger-left">
+            <div class="ep-icon purple">🗂</div>
+            <div>
+              <div class="ep-title">What is segmentation?</div>
+              <div class="ep-subtitle">Variable-size logical memory regions</div>
+            </div>
+          </div>
+          <svg class="ep-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6l4 4 4-4"/></svg>
+        </button>
+        <div class="ep-body">
+          <hr class="ep-inner-divider">
+          <div class="ep-content">
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">Unlike paging's fixed sizes, segmentation divides memory into <b>variable-size logical regions</b> — Code, Data, Stack, Heap — each matching a meaningful part of the program.</p></div>
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">Every segment has a <b>base</b> (start address) and a <b>limit</b> (end address). The OS bounds-checks every access — a violation causes a <span class="ep-tag fault">Segfault</span>.</p></div>
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b>First Fit</b> places in the first gap large enough — fast, but may leave awkward leftovers. <b>Best Fit</b> finds the smallest sufficient gap — less waste, but slower to search.</p></div>
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b>External fragmentation</b> builds up over time as small gaps appear between segments that are too small to reuse.</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="field"><label>Segment Name</label><input type="text" id="sg-nm" value="Process A"></div>
+    <div class="field"><label>Type</label>
+      <select id="sg-ty">
+        <option value="code">Code</option>
+        <option value="data">Data</option>
+        <option value="stack">Stack</option>
+        <option value="heap">Heap</option>
+      </select></div>
+    <div class="field"><label>Size (KB)</label><input type="number" id="sg-sz" value="8" min="1" max="32"></div>
+    <div class="field"><label>Allocation Strategy</label>
+      <select id="sg-st">
+        <option value="first">First Fit</option>
+        <option value="best">Best Fit</option>
+      </select></div>
+    <button class="btn btn-blue" onclick="addSeg()">+ Add Segment</button>
+    <button class="btn btn-red" style="margin-top:8px" onclick="clearSegs()">✕ Clear All</button>
+
+  </div><!-- /left -->
+
+  <div class="right">
+    <div class="card">
+      <div class="card-title"><span></span>Memory Layout Visualizer</div>
+      <div class="seg-vis" id="seg-vis"></div>
+      <div class="legend">
+        <div class="leg"><div class="leg-dot" style="background:rgba(88,166,255,.4)"></div>Code</div>
+        <div class="leg"><div class="leg-dot" style="background:rgba(188,140,255,.4)"></div>Data</div>
+        <div class="leg"><div class="leg-dot" style="background:rgba(63,185,80,.4)"></div>Stack</div>
+        <div class="leg"><div class="leg-dot" style="background:rgba(210,153,34,.4)"></div>Heap</div>
+        <div class="leg"><div class="leg-dot" style="background:rgba(248,81,73,.1);border:1px dashed rgba(248,81,73,.4)"></div>Frag Gap</div>
+        <div class="leg"><div class="leg-dot" style="background:var(--card2);border:1px solid var(--border)"></div>Free</div>
+      </div>
+      <div class="mini-row" style="margin-top:14px">
+        <div class="mini-stat"><div class="mini-n" id="sg-tot" style="color:var(--blue)">64</div><div class="mini-l">Total (KB)</div></div>
+        <div class="mini-stat"><div class="mini-n" id="sg-usd" style="color:var(--purple)">0</div><div class="mini-l">Used (KB)</div></div>
+        <div class="mini-stat"><div class="mini-n" id="sg-frg" style="color:var(--red)">0%</div><div class="mini-l">Ext. Frag</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span></span>Segment Descriptor Table</div>
+      <div class="tbl-wrap">
+        <table><thead><tr><th>Name</th><th>Type</th><th>Base (KB)</th><th>Limit (KB)</th><th>Size (KB)</th></tr></thead>
+        <tbody id="sg-tbl"></tbody></table>
+      </div>
+      <!-- inline explain -->
+      <div class="ep-wrap">
+        <div class="ep-card ep-inline purple-ac" id="ep-segtbl">
+          <button class="ep-trigger" onclick="toggleEP('ep-segtbl')">
+            <div class="ep-trigger-left">
+              <div class="ep-title">📋 Segment descriptor table explained</div>
+            </div>
+            <svg class="ep-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6l4 4 4-4"/></svg>
+          </button>
+          <div class="ep-body">
+            <div class="ep-content">
+              <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b>Base</b> = where the segment starts in physical memory.</p></div>
+              <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b>Limit</b> = last valid address. Accessing beyond it causes a <span class="ep-tag fault">Segmentation Fault</span>.</p></div>
+              <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">The OS uses this table to translate <b>logical → physical addresses</b> at runtime.</p></div>
+              <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">Each process has its own segment table — processes are fully isolated from one another.</p></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div><!-- /right -->
+</div>
+</div><!-- /pg-segment -->
+
+
+<!-- ═══════════════════════════════════════════
+     TAB 5 — FRAGMENTATION
+════════════════════════════════════════════ -->
+<div class="page" id="pg-frag">
+<div class="shell">
+  <div class="left">
+
+    <!-- EXPLAIN: Fragmentation -->
+    <div class="ep-wrap ep-standalone">
+      <div class="ep-card red-ac" id="ep-frag">
+        <button class="ep-trigger" onclick="toggleEP('ep-frag')">
+          <div class="ep-trigger-left">
+            <div class="ep-icon red">🧩</div>
+            <div>
+              <div class="ep-title">Memory fragmentation</div>
+              <div class="ep-subtitle">Internal vs external &amp; compaction</div>
+            </div>
+          </div>
+          <svg class="ep-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6l4 4 4-4"/></svg>
+        </button>
+        <div class="ep-body">
+          <hr class="ep-inner-divider">
+          <div class="ep-content">
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b>Internal fragmentation</b> — wasted space <i>inside</i> an allocated block. Example: program asks for 5 KB but gets a 6 KB page → 1 KB is wasted inside that allocation.</p></div>
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b>External fragmentation</b> — enough total free memory exists, but it's <i>scattered</i> in small gaps. A large request fails even though the space is theoretically available.</p></div>
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b>Compaction</b> slides all allocated blocks together, merging the scattered gaps into one large contiguous free region. Effective, but moving data in memory is costly.</p></div>
+            <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b>Paging</b> causes internal fragmentation (fixed sizes). <b>Segmentation</b> causes external fragmentation (variable sizes).</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <button class="btn btn-blue"  onclick="allocRnd()" style="margin-bottom:8px">+ Allocate Random Block</button>
+    <button class="btn btn-ghost" onclick="freeRnd()"  style="margin-bottom:8px">− Free Random Process</button>
+    <button class="btn btn-ghost" onclick="compact()"  style="margin-bottom:8px">⬛ Compact Memory</button>
+    <button class="btn btn-red"   onclick="resetFrag()">↺ Reset</button>
+
+  </div><!-- /left -->
+
+  <div class="right">
+    <div class="stats">
+      <div class="stat"><div class="stat-n" id="f0" style="color:var(--blue)">64</div><div class="stat-l">Total (KB)</div></div>
+      <div class="stat"><div class="stat-n" id="f1" style="color:var(--purple)">0</div><div class="stat-l">Used (KB)</div></div>
+      <div class="stat s-red"><div class="stat-n" id="f2">0%</div><div class="stat-l">Internal Frag</div></div>
+      <div class="stat s-red"><div class="stat-n" id="f3">0%</div><div class="stat-l">External Frag</div></div>
+      <div class="stat s-green"><div class="stat-n" id="f4">100%</div><div class="stat-l">Efficiency</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span></span>Memory Heatmap — 64 Unit Blocks</div>
+      <div class="heatmap" id="hmap"></div>
+      <div class="legend" style="margin-top:12px">
+        <div class="leg"><div class="leg-dot" style="background:var(--purple);opacity:.7"></div>Allocated</div>
+        <div class="leg"><div class="leg-dot" style="background:var(--card2);border:1px solid var(--border)"></div>Free (fragmented gap)</div>
+      </div>
+      <!-- inline explain -->
+      <div class="ep-wrap">
+        <div class="ep-card ep-inline red-ac" id="ep-hmap">
+          <button class="ep-trigger" onclick="toggleEP('ep-hmap')">
+            <div class="ep-trigger-left">
+              <div class="ep-title">🗺 Reading the heatmap</div>
+            </div>
+            <svg class="ep-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6l4 4 4-4"/></svg>
+          </button>
+          <div class="ep-body">
+            <div class="ep-content">
+              <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">Each small square = 1 KB of memory. 64 squares total.</p></div>
+              <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b>Coloured squares</b> are allocated to a process — each process gets its own distinct colour.</p></div>
+              <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b>Dark gray squares</b> are free, but may be too scattered to satisfy a large allocation.</p></div>
+              <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text">After freeing blocks, coloured gaps appear throughout — that's external fragmentation in action.</p></div>
+              <div class="ep-row"><div class="ep-bullet"></div><p class="ep-text"><b>Compact</b> moves all blocks left, merging all free space into one contiguous region.</p></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span></span>Fragmentation Over Time</div>
+      <canvas id="fChart" height="150"></canvas>
+    </div>
+
+    <div class="card">
+      <div class="sec-hdr">
+        <div class="card-title" style="margin:0"><span></span>Action Log</div>
+      </div>
+      <div class="log" id="flog">
+        <div class="log-row"><span class="ltime">[init]</span><span class="li">Use the controls on the left to simulate fragmentation.</span></div>
+      </div>
+    </div>
+  </div><!-- /right -->
+</div>
+</div><!-- /pg-frag -->
+
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+
+/* ── EXPLAIN TOGGLE ── */
+function toggleEP(id) {
+  const card = document.getElementById(id);
+  card.classList.toggle('open');
+}
+
+/* ── UTILS ── */
+const $ = id => document.getElementById(id);
+const parseRef = id => $(id).value.split(/[\s,]+/).map(Number).filter(n => !isNaN(n));
+const t = () => new Date().toTimeString().slice(3, 8);
+
+function log(id, cls, msg) {
+  const el = $(id);
+  const d = document.createElement('div');
+  d.className = 'log-row';
+  d.innerHTML = `<span class="ltime">[${t()}]</span><span class="l${cls}">${msg}</span>`;
+  el.appendChild(d);
+  el.scrollTop = el.scrollHeight;
+  if (el.children.length > 200) el.firstChild.remove();
+}
+
+function go(name, btn) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('on'));
+  document.querySelectorAll('.tab').forEach(b => b.classList.remove('on'));
+  $(`pg-${name}`).classList.add('on');
+  btn.classList.add('on');
+  if (name === 'demand')  initDP();
+  if (name === 'segment') initSeg();
+  if (name === 'frag')    initFrag();
+}
+
+/* ── PAGE REPLACEMENT ALGORITHMS ── */
+function lru(ref, n) {
+  let frames = [], order = [], hits = 0, faults = 0, evict = 0, steps = [];
+  for (let i = 0; i < ref.length; i++) {
+    const p = ref[i], hit = frames.includes(p); let evicted = null;
+    if (hit) { hits++; order.splice(order.indexOf(p), 1); order.push(p); }
+    else { faults++; if (frames.length >= n) { evicted = order.shift(); frames.splice(frames.indexOf(evicted), 1); evict++; } frames.push(p); order.push(p); }
+    steps.push({ p, frames: [...frames], hit, evicted });
+  }
+  return { steps, hits, faults, evict };
+}
+function fifo(ref, n) {
+  let frames = [], queue = [], hits = 0, faults = 0, evict = 0, steps = [];
+  for (let i = 0; i < ref.length; i++) {
+    const p = ref[i], hit = frames.includes(p); let evicted = null;
+    if (hit) { hits++; }
+    else { faults++; if (frames.length >= n) { evicted = queue.shift(); frames.splice(frames.indexOf(evicted), 1); evict++; } frames.push(p); queue.push(p); }
+    steps.push({ p, frames: [...frames], hit, evicted });
+  }
+  return { steps, hits, faults, evict };
+}
+function opt(ref, n) {
+  let frames = [], hits = 0, faults = 0, evict = 0, steps = [];
+  for (let i = 0; i < ref.length; i++) {
+    const p = ref[i], hit = frames.includes(p); let evicted = null;
+    if (hit) { hits++; }
+    else {
+      faults++;
+      if (frames.length >= n) {
+        const fu = frames.map(pg => ({ pg, nx: ref.indexOf(pg, i + 1) === -1 ? Infinity : ref.indexOf(pg, i + 1) }));
+        fu.sort((a, b) => b.nx - a.nx);
+        evicted = fu[0].pg; frames.splice(frames.indexOf(evicted), 1); evict++;
+      }
+      frames.push(p);
+    }
+    steps.push({ p, frames: [...frames], hit, evicted });
+  }
+  return { steps, hits, faults, evict };
+}
+
+/* ── PAGING SIMULATION ── */
+let S = { ref: [], n: 4, hist: [], idx: 0, algo: 'lru', play: false, timer: null };
+const PRESETS = {
+  belady: { ref: '1,2,3,4,1,2,5,1,2,3,4,5', n: 3 },
+  local:  { ref: '1,2,3,1,2,3,4,1,2,3,4,5', n: 4 },
+  thrash: { ref: '1,2,3,4,5,6,7,8,9,10,1,2', n: 3 },
+};
+function loadPreset() {
+  const k = $('preset').value; if (!k) return;
+  $('ref').value = PRESETS[k].ref; $('nf').value = PRESETS[k].n;
+}
+function runSim() {
+  const ref = parseRef('ref'); if (!ref.length) return;
+  const n = parseInt($('nf').value);
+  const algo = $('ck0').checked ? 'lru' : $('ck1').checked ? 'opt' : 'fifo';
+  const R = algo === 'lru' ? lru(ref, n) : algo === 'opt' ? opt(ref, n) : fifo(ref, n);
+  S = { ref, n, hist: R.steps, idx: 0, algo, play: false, timer: null };
+  clearInterval(S.timer);
+  $('dot').className = 'dot go'; $('status').textContent = 'Running'; $('pba').textContent = algo.toUpperCase();
+  buildTL(); renderFrames([], n); renderPT({}, ref); applyStep(0);
+  log('log', 'i', `Started — ${ref.length} accesses, ${n} frames, ${algo.toUpperCase()}`);
+}
+function applyStep(idx) {
+  if (!S.hist.length) return;
+  S.idx = Math.max(0, Math.min(S.hist.length - 1, idx));
+  const step = S.hist[S.idx];
+  let h = 0, f = 0, e = 0;
+  for (let i = 0; i <= S.idx; i++) { const s = S.hist[i]; if (s.hit) h++; else { f++; if (s.evicted !== null) e++; } }
+  $('s0').textContent = f; $('s1').textContent = h;
+  $('s2').textContent = Math.round(h / (h + f) * 100) + '%';
+  $('s3').textContent = e; $('s4').textContent = `${S.idx + 1}/${S.hist.length}`;
+  $('pbf').style.width = ((S.idx + 1) / S.hist.length * 100) + '%';
+  $('pbl').textContent = `Step ${S.idx + 1} — Page ${step.p} → ${step.hit ? '✓ HIT' : '✗ FAULT'}`;
+  renderFrames(step.frames, S.n, step.evicted, step.p);
+  renderPT(step, S.ref); hlTL(S.idx, step.hit);
+  if (step.hit) log('log', 'h', `Page ${step.p} → HIT in frame ${step.frames.indexOf(step.p)}`);
+  else { const em = step.evicted !== null ? ` (evicted P${step.evicted})` : ''; log('log', 'f', `Page ${step.p} → FAULT${em}`); }
+  if (S.idx === S.hist.length - 1) { $('dot').className = 'dot end'; $('status').textContent = 'Done'; pauseSim(); }
+}
+function doStep(d) { applyStep(S.idx + d); }
+function togglePlay() {
+  if (S.play) { pauseSim(); return; }
+  S.play = true; $('pbp').classList.add('on'); $('pbp').textContent = '⏸';
+  const delay = Math.round(1200 / parseInt($('spd').value));
+  S.timer = setInterval(() => { if (S.idx >= S.hist.length - 1) { pauseSim(); return; } applyStep(S.idx + 1); }, delay);
+}
+function pauseSim() { S.play = false; clearInterval(S.timer); $('pbp').classList.remove('on'); $('pbp').textContent = '▶'; }
+function resetSim() {
+  pauseSim(); S = { ref: [], n: 4, hist: [], idx: 0, algo: 'lru', play: false, timer: null };
+  ['s0', 's1', 's3'].forEach(id => $(id).textContent = '0');
+  $('s2').textContent = '0%'; $('s4').textContent = '—';
+  $('pbf').style.width = '0%'; $('pbl').textContent = 'Click Run to begin';
+  $('frames').innerHTML = ''; $('ptbl').innerHTML = ''; $('tl').innerHTML = '';
+  $('dot').className = 'dot'; $('status').textContent = 'Ready';
+  log('log', 'i', 'Reset.');
+}
+function rndRef() {
+  const a = []; const len = 12 + Math.floor(Math.random() * 8);
+  for (let i = 0; i < len; i++) a.push(Math.random() < .3 && a.length ? a[Math.floor(Math.random() * a.length)] : Math.floor(Math.random() * 7));
+  $('ref').value = a.join(',');
+}
+function renderFrames(frames, n, evicted = null, newP = null) {
+  const el = $('frames'); el.innerHTML = '';
+  for (let i = 0; i < n; i++) {
+    const pg = frames[i] !== undefined ? frames[i] : null;
+    const isNew = pg === newP && evicted !== newP;
+    const d = document.createElement('div');
+    d.className = 'frame-item' + (pg !== null ? (isNew ? ' is-new' : ' loaded') : '');
+    d.innerHTML = `<span class="f-id">Frame ${i}</span><span class="f-page">${pg !== null ? 'P' + pg : '—'}</span><span class="badge ${pg !== null ? (isNew ? 'b-new' : 'b-mem') : 'b-empty'}">${pg !== null ? (isNew ? 'loaded' : 'in mem') : 'empty'}</span>`;
+    el.appendChild(d);
+  }
+}
+function renderPT(step, ref) {
+  const body = $('ptbl'); body.innerHTML = '';
+  const pages = [...new Set(ref || [])].sort((a, b) => a - b);
+  pages.forEach(pg => {
+    const inM = step.frames && step.frames.includes(pg);
+    const fi = inM ? step.frames.indexOf(pg) : -1;
+    const dirty = inM && Math.random() > .6;
+    const tr = document.createElement('tr'); if (inM) tr.classList.add('ok');
+    tr.innerHTML = `<td>${pg}</td><td>${inM ? fi : '—'}</td><td class="${inM ? 'g' : 'd'}">${inM ? '1' : '0'}</td><td class="${dirty ? 'y' : 'd'}">${dirty ? '1' : '0'}</td><td>${inM ? S.idx : '—'}</td>`;
+    body.appendChild(tr);
+  });
+}
+function buildTL() {
+  const el = $('tl'); el.innerHTML = '';
+  S.ref.forEach((pg, i) => {
+    const w = document.createElement('div'); w.className = 'tl-wrap';
+    w.innerHTML = `<div class="tl-lbl">P${pg}</div><div class="tl-box p" id="t${i}" onclick="applyStep(${i})">${pg}</div>`;
+    el.appendChild(w);
+  });
+}
+function hlTL(idx, hit) {
+  for (let i = 0; i < S.ref.length; i++) {
+    const el = $(`t${i}`); if (!el) continue;
+    el.className = 'tl-box';
+    if (i < idx) { const s = S.hist[i]; el.classList.add(s.hit ? 'h' : 'f'); }
+    else if (i === idx) { el.classList.add(hit ? 'h' : 'f', 'cur'); }
+    else el.classList.add('p');
+  }
+}
+
+/* ── DEMAND PAGING ── */
+let DP = { loaded: new Set(), tlb: [], faults: 0, hits: 0 };
+function initDP() {
+  DP = { loaded: new Set(), tlb: [], faults: 0, hits: 0 };
+  const g = $('dp-grid'); g.innerHTML = '';
+  for (let i = 0; i < 16; i++) {
+    const d = document.createElement('div');
+    d.className = 'pg-cell'; d.id = `dpg${i}`; d.onclick = () => accessDP(i);
+    d.innerHTML = `<div class="pg-n">${i}</div><div class="pg-s">not loaded</div>`;
+    g.appendChild(d);
+  }
+  renderTLB(); updateDPStats();
+}
+function accessDP(pg) {
+  const tlbMax = parseInt($('dp-tlb').value) || 4;
+  const frame = pg % 8;
+  const inTLB = DP.tlb.find(e => e.vp === pg);
+  const inMem = DP.loaded.has(pg);
+  if (inTLB) { DP.hits++; log('dp-log', 'h', `P${pg} → TLB HIT → Frame ${inTLB.frame}`); }
+  else if (inMem) { DP.hits++; if (DP.tlb.length >= tlbMax) DP.tlb.shift(); DP.tlb.push({ vp: pg, frame }); log('dp-log', 'h', `P${pg} → Page Table HIT → Frame ${frame}, TLB updated`); }
+  else { DP.faults++; DP.loaded.add(pg); if (DP.tlb.length >= tlbMax) DP.tlb.shift(); DP.tlb.push({ vp: pg, frame }); log('dp-log', 'f', `P${pg} → PAGE FAULT → loaded to Frame ${frame}`); }
+  const cell = $(`dpg${pg}`);
+  cell.className = 'pg-cell act'; cell.querySelector('.pg-s').textContent = 'loading...';
+  setTimeout(() => { cell.className = 'pg-cell mem'; cell.querySelector('.pg-s').textContent = `frame ${frame}`; }, 400);
+  renderTLB(); updateDPStats();
+}
+function renderTLB() {
+  const b = $('dp-tlb-body'); b.innerHTML = '';
+  if (!DP.tlb.length) { b.innerHTML = '<tr><td colspan="3" style="color:var(--dim);text-align:center">TLB empty</td></tr>'; return; }
+  DP.tlb.forEach(e => { const tr = document.createElement('tr'); tr.classList.add('ok'); tr.innerHTML = `<td>${e.vp}</td><td>${e.frame}</td><td class="g">VALID</td>`; b.appendChild(tr); });
+}
+function updateDPStats() {
+  const tot = DP.hits + DP.faults;
+  $('dp0').textContent = DP.loaded.size; $('dp1').textContent = DP.faults;
+  $('dp2').textContent = DP.hits; $('dp3').textContent = tot ? Math.round(DP.hits / tot * 100) + '%' : '0%';
+  $('dp4').textContent = DP.loaded.size;
+}
+
+/* ── ALGORITHM COMPARISON ── */
+function runCmp() {
+  const ref = parseRef('cmp-ref'); if (!ref.length) return;
+  const n = parseInt($('cmp-n').value);
+  const L = lru(ref, n), O = opt(ref, n), F = fifo(ref, n);
+  const tot = ref.length, maxF = Math.max(L.faults, O.faults, F.faults) || 1;
+
+  [['c0b', L], ['c1b', O], ['c2b', F]].forEach(([id, r]) => { $(id).style.width = Math.min(100, Math.round(r.faults / maxF * 100)) + '%'; });
+  [['c0', 'c0s', L], ['c1', 'c1s', O], ['c2', 'c2s', F]].forEach(([nId, sId, r]) => { $(nId).textContent = r.faults; $(sId).textContent = `${r.hits} hits (${Math.round(r.hits / tot * 100)}%)`; });
+
+  const tb = $('cmp-tbl'); tb.innerHTML = '';
+  [['LRU', L, 'var(--blue)'], ['Optimal', O, 'var(--green)'], ['FIFO', F, 'var(--yellow)']].forEach(([nm, r, clr]) => {
+    const tr = document.createElement('tr'); tr.classList.add('ok');
+    tr.innerHTML = `<td style="color:${clr};font-weight:700">${nm}</td><td class="r">${r.faults}</td><td class="g">${r.hits}</td><td>${Math.round(r.hits / tot * 100)}%</td><td class="y">${r.evict}</td>`;
+    tb.appendChild(tr);
+  });
+
+  const F2 = fifo(ref, Math.max(1, n - 1));
+  const ab = $('anomaly-box');
+  if (F2.faults < F.faults) {
+    ab.className = 'anomaly warn';
+    ab.textContent = `⚠ Belady's Anomaly DETECTED! FIFO with ${n - 1} frames → ${F2.faults} faults, but ${n} frames → ${F.faults} faults. More frames = MORE faults!`;
+  } else {
+    ab.className = 'anomaly good';
+    ab.textContent = `✓ No Belady's Anomaly. FIFO behaves normally (${n} frames = ${F.faults} faults).`;
+  }
+
+  drawPodium(L, O, F);
+  drawTrace(ref, n, L, O, F);
+}
+
+function drawPodium(L, O, F) {
+  const algos = [
+    { name: 'LRU',  faults: L.faults, hits: L.hits, color: '#58a6ff' },
+    { name: 'OPT',  faults: O.faults, hits: O.hits, color: '#3fb950' },
+    { name: 'FIFO', faults: F.faults, hits: F.hits, color: '#d29922' },
+  ];
+  const sorted = [...algos].sort((a, b) => a.faults - b.faults);
+  const podiumOrder = [sorted[1], sorted[0], sorted[2]];
+  const podiumClass = ['p-silver', 'p-gold', 'p-bronze'];
+  const medals = ['🥈', '🥇', '🥉'];
+  const heights = [90, 130, 60];
+
+  const area = $('podium-area');
+  area.innerHTML = '';
+  area.style.cssText = 'display:flex;align-items:flex-end;justify-content:center;gap:16px;padding:24px 16px 16px;min-height:200px;';
+
+  podiumOrder.forEach((algo, i) => {
+    if (!algo) return;
+    const col = document.createElement('div');
+    col.className = `podium-col ${podiumClass[i]}`;
+    const rank = sorted.indexOf(algo) + 1;
+    col.innerHTML = `
+      <div class="podium-medal">${medals[i]}</div>
+      <div class="podium-label">${algo.name}</div>
+      <div class="podium-sub">${algo.faults} faults</div>
+      <div class="podium-block" style="height:${heights[i]}px;background:${algo.color};color:#0d1117">${rank}</div>
+    `;
+    area.appendChild(col);
+  });
+
+  const best = sorted[0], worst = sorted[sorted.length - 1];
+  const gap = worst.faults - best.faults;
+  const insight = document.createElement('div');
+  insight.style.cssText = 'font-family:var(--code);font-size:11px;color:var(--muted);text-align:center;padding:10px 0 0;width:100%;';
+  insight.textContent = gap > 0
+    ? `${best.name} saves ${gap} fault${gap > 1 ? 's' : ''} vs ${worst.name} on this sequence.`
+    : 'All algorithms perform equally on this sequence.';
+  area.appendChild(insight);
+}
+
+function drawTrace(ref, n, L, O, F) {
+  const algos = [
+    { name: 'LRU',  result: L, color: '#58a6ff' },
+    { name: 'OPT',  result: O, color: '#3fb950' },
+    { name: 'FIFO', result: F, color: '#d29922' },
+  ];
+  const area = $('trace-area'); area.innerHTML = '';
+  const scroll = document.createElement('div'); scroll.className = 'trace-scroll';
+  const tbl = document.createElement('table'); tbl.className = 'trace-table';
+  const thead = document.createElement('thead');
+  let hdr = `<tr><th class="row-lbl">Algo / Step</th>`;
+  ref.forEach((p, i) => hdr += `<th>P${p}<br><span style="color:var(--dim);font-size:8px">#${i + 1}</span></th>`);
+  hdr += '</tr>';
+  thead.innerHTML = hdr;
+  tbl.appendChild(thead);
+  const tbody = document.createElement('tbody');
+  algos.forEach((algo, ai) => {
+    const r1 = document.createElement('tr'); if (ai > 0) r1.classList.add('algo-sep');
+    let cells = `<td class="row-lbl" style="color:${algo.color};border-bottom:none">${algo.name}<br><span style="font-size:9px;color:var(--dim)">H/F</span></td>`;
+    algo.result.steps.forEach(s => { cells += `<td class="${s.hit ? 'tc-hit' : 'tc-miss'}">${s.hit ? 'HIT' : 'MISS'}</td>`; });
+    r1.innerHTML = cells;
+    const r2 = document.createElement('tr');
+    let fcells = `<td class="row-lbl" style="color:var(--dim)"><span style="font-size:9px">frames</span></td>`;
+    algo.result.steps.forEach(s => {
+      const flist = s.frames.map(p => `<div>P${p}</div>`).join('');
+      const evStr = s.evicted !== null ? `<div class="tc-evict">↑P${s.evicted}</div>` : '';
+      fcells += `<td class="tc-frames">${flist}${evStr}</td>`;
+    });
+    r2.innerHTML = fcells;
+    tbody.appendChild(r1); tbody.appendChild(r2);
+  });
+  tbl.appendChild(tbody); scroll.appendChild(tbl); area.appendChild(scroll);
+}
+
+/* ── SEGMENTATION ── */
+let segs = [];
+function initSeg() { segs = []; renderSeg(); }
+function clearSegs() { segs = []; renderSeg(); }
+function addSeg() {
+  const nm = $('sg-nm').value, ty = $('sg-ty').value, sz = parseInt($('sg-sz').value) || 8;
+  const used = segs.reduce((s, x) => s + x.sz, 0);
+  if (used + sz > 64) { alert('Not enough memory!'); return; }
+  segs.push({ nm, ty, base: used, limit: used + sz - 1, sz });
+  renderSeg();
+}
+function renderSeg() {
+  const bar = $('seg-vis'), tb = $('sg-tbl'); bar.innerHTML = ''; tb.innerHTML = '';
+  let used = 0;
+  segs.forEach((s, i) => {
+    const d = document.createElement('div');
+    d.className = `seg-blk ${s.ty}`; d.style.width = (s.sz / 64 * 100) + '%';
+    d.title = `${s.nm} (${s.ty}) ${s.sz}KB`; d.textContent = s.sz > 6 ? s.nm.slice(0, 5) : '';
+    bar.appendChild(d);
+    if (i < segs.length - 1) { const g = document.createElement('div'); g.className = 'seg-blk gap'; g.style.width = '1%'; bar.appendChild(g); }
+    used += s.sz;
+    const tr = document.createElement('tr'); tr.classList.add('ok');
+    tr.innerHTML = `<td>${s.nm}</td><td>${s.ty}</td><td>${s.base}</td><td>${s.limit}</td><td>${s.sz}</td>`;
+    tb.appendChild(tr);
+  });
+  const free = 64 - used;
+  if (free > 0) { const d = document.createElement('div'); d.className = 'seg-blk free'; d.style.width = (free / 64 * 100) + '%'; d.textContent = free > 8 ? `${free}KB free` : ''; bar.appendChild(d); }
+  $('sg-tot').textContent = 64; $('sg-usd').textContent = used;
+  $('sg-frg').textContent = (segs.length > 1 ? Math.round(segs.length / 64 * 100) : 0) + '%';
+}
+
+/* ── FRAGMENTATION ── */
+const N = 64;
+let blks = [], fhist = [], fcht = null, pclr = {}, pci = 0;
+const CLR = ['#bc8cff', '#58a6ff', '#3fb950', '#d29922', '#f85149'];
+
+function initFrag() {
+  blks = Array(N).fill(null).map(() => ({ on: false, proc: null }));
+  fhist = []; pclr = {}; pci = 0;
+  renderHmap(); updFrag();
+  if (fcht) { fcht.destroy(); fcht = null; }
+}
+function resetFrag() { initFrag(); flog('i', 'Reset.'); }
+function allocRnd() {
+  const sz = Math.floor(Math.random() * 6) + 1;
+  const proc = `P${Math.floor(Math.random() * 5) + 1}`;
+  let start = -1;
+  for (let i = 0; i <= N - sz; i++) { if (blks.slice(i, i + sz).every(b => !b.on)) { start = i; break; } }
+  if (start === -1) { flog('f', `Cannot allocate ${sz} units for ${proc} — no space`); return; }
+  if (!pclr[proc]) { pclr[proc] = CLR[pci++ % CLR.length]; }
+  for (let i = start; i < start + sz; i++) blks[i] = { on: true, proc };
+  flog('i', `Allocated ${sz} units for ${proc} at block ${start}`);
+  renderHmap(); updFrag();
+}
+function freeRnd() {
+  const procs = [...new Set(blks.filter(b => b.on).map(b => b.proc))]; if (!procs.length) return;
+  const p = procs[Math.floor(Math.random() * procs.length)];
+  blks.forEach((_, i) => { if (blks[i].proc === p) blks[i] = { on: false, proc: null }; });
+  flog('e', `Freed all blocks for ${p}`);
+  renderHmap(); updFrag();
+}
+function compact() {
+  const alloc = blks.filter(b => b.on);
+  blks = Array(N).fill(null).map((_, i) => i < alloc.length ? alloc[i] : { on: false, proc: null });
+  flog('i', 'Memory compacted — all blocks moved to front.');
+  renderHmap(); updFrag();
+}
+function renderHmap() {
+  const el = $('hmap'); el.innerHTML = '';
+  blks.forEach(b => {
+    const d = document.createElement('div');
+    d.className = 'h-blk' + (b.on ? ' on' : '');
+    if (b.on) d.style.background = pclr[b.proc] || '#bc8cff';
+    d.title = b.on ? b.proc : 'Free';
+    el.appendChild(d);
+  });
+}
+function updFrag() {
+  const used = blks.filter(b => b.on).length, free = N - used;
+  let frags = 0, inF = false;
+  blks.forEach(b => { if (!b.on) { if (!inF) { frags++; inF = true; } } else inF = false; });
+  const ext = free > 0 && frags > 1 ? Math.round((frags - 1) / free * 100) : 0;
+  const intF = Object.keys(pclr).length, eff = Math.round(used / N * 100);
+  $('f0').textContent = N; $('f1').textContent = used;
+  $('f2').textContent = intF + '%'; $('f3').textContent = ext + '%'; $('f4').textContent = eff + '%';
+  fhist.push({ used, free, ext }); if (fhist.length > 30) fhist.shift();
+  drawFChart();
+}
+function drawFChart() {
+  if (fcht) fcht.destroy();
+  const CO = {
+    responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { labels: { color: '#8b949e', font: { family: 'Fira Code', size: 11 } } } },
+    scales: {
+      x: { ticks: { color: '#484f58', font: { family: 'Fira Code' } }, grid: { color: '#21262d' } },
+      y: { ticks: { color: '#484f58', font: { family: 'Fira Code' } }, grid: { color: '#21262d' } }
+    }
+  };
+  fcht = new Chart($('fChart'), {
+    type: 'line',
+    data: {
+      labels: fhist.map((_, i) => `T${i + 1}`),
+      datasets: [
+        { label: 'Allocated', data: fhist.map(h => h.used), borderColor: '#bc8cff', backgroundColor: 'rgba(188,140,255,.08)', fill: true, tension: .3, pointRadius: 0 },
+        { label: 'Free',      data: fhist.map(h => h.free), borderColor: 'rgba(255,255,255,.1)', backgroundColor: 'rgba(255,255,255,.02)', fill: true, tension: .3, pointRadius: 0 },
+        { label: 'Ext Frag%', data: fhist.map(h => h.ext),  borderColor: '#f85149', backgroundColor: 'rgba(248,81,73,.05)', tension: .3, pointRadius: 0 },
+      ]
+    },
+    options: CO
+  });
+}
+function flog(cls, msg) {
+  const el = $('flog');
+  const d = document.createElement('div'); d.className = 'log-row';
+  d.innerHTML = `<span class="ltime">[T${fhist.length}]</span><span class="l${cls === 'e' ? 'e' : 'i'}">${msg}</span>`;
+  el.appendChild(d); el.scrollTop = el.scrollHeight;
+}
+
+/* ── INIT ── */
+renderFrames([], 4);
+</script>
+</body>
+</html>
